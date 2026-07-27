@@ -117,3 +117,39 @@ scripts/run_all.sh
 language and the Arabic/English ratio) into the `.npz` metadata. KHiK asked
 for exactly this, and it also grounds the "why Arabic" motivation fLdb
 found underdeveloped.
+
+---
+
+## Prompt files
+
+`src/build_prompts.py` converts the raw ALARB export into two index-parallel
+prompt files. `prompts_ar.json[i]` and `prompts_en.json[i]` are always the
+same case; the script asserts this.
+
+```bash
+python src/build_prompts.py                      # default variant
+python src/build_prompts.py --translate-law-keys \
+    --out-en data/prompts_en_translated_keys.json   # clean-English variant
+```
+
+Each entry carries `index`, `case_id`, `label`, `language`, `system`, `user`,
+and a concatenated `prompt`. Only facts and statutes are included — court
+reasoning, verdict text, and classification are the targets and are excluded.
+
+### Two confounds this data has
+
+**1. Arabic statute names inside the English prompts.** The English statute
+text is keyed by Arabic law names, so 15 of 16 "English" prompts contain
+Arabic script (~1,270 chars total). These strings are *identical* across the
+two language versions, which means cross-lingual retrieval could ride on
+them rather than on shared semantics. `--translate-law-keys` renders the
+names in English via `data/law_key_map.json` and brings Arabic script in the
+English prompts to 0/16. Run the analysis on both variants.
+
+**2. Shared numerals.** Contract amounts, dates, and case numbers appear
+identically in both versions — 0 to 15 shared 3+ digit strings per case.
+Use `--mask-numerals` at extraction time for the control.
+
+Together these are the reason to watch layer-0 retrieval: if the
+representations at the embedding layer already identify the case, shared
+literal strings are doing the work, not the model.
