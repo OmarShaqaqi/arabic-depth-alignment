@@ -9,9 +9,7 @@ Produces two files, each a list of 16 objects:
       "case_id": "4570492806",
       "label": "PLAINTIFF",
       "language": "ar",
-      "system": "<system prompt>",
-      "user":   "<facts + laws>",
-      "prompt": "<system>\n\n<user>"     # convenience, chat template not applied
+      "prompt": "<system prompt>\n\n<facts + laws>"
     }
 
 Only facts and statutes go into the prompt. Court reasoning, verdict text,
@@ -177,12 +175,10 @@ def main():
 
         out_ar.append({
             "index": i, "case_id": cid, "label": label, "language": "ar",
-            "system": SYSTEM_AR, "user": ua,
             "prompt": f"{SYSTEM_AR}\n\n{ua}",
         })
         out_en.append({
             "index": i, "case_id": cid, "label": label, "language": "en",
-            "system": SYSTEM_EN, "user": ue,
             "prompt": f"{SYSTEM_EN}\n\n{ue}",
         })
 

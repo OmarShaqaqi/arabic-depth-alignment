@@ -29,9 +29,7 @@ import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from configs.prompts import (  # noqa: E402
-    SYSTEM_AR, SYSTEM_EN, AR_KEY, EN_KEY, ID_KEY, LABEL_KEY, MODELS,
-)
+from configs.prompts import MODELS  # noqa: E402
 
 # ASCII + Arabic-Indic + Eastern Arabic-Indic digits
 _DIGIT_RUN = re.compile(
@@ -50,18 +48,16 @@ def mask_numerals(text: str) -> str:
     return _DIGIT_RUN.sub("#", text)
 
 
-def build_prompt(tokenizer, system_prompt, case_text):
-    msgs = [
-        {"role": "system", "content": system_prompt},
-        {"role": "user", "content": case_text},
-    ]
+def build_prompt(tokenizer, prompt_text):
+    """Prompt files carry a single pre-assembled `prompt` string; it is sent
+    as one user turn so both languages get identical treatment."""
+    msgs = [{"role": "user", "content": prompt_text}]
     try:
         return tokenizer.apply_chat_template(
             msgs, tokenize=False, add_generation_prompt=True
         )
     except Exception:
-        # fallback for tokenizers without a chat template
-        return f"{system_prompt}\n\n{case_text}\n\n"
+        return prompt_text + "\n\n"
 
 
 @torch.no_grad()
@@ -81,13 +77,11 @@ def hidden_states_for(model, tokenizer, prompt, pool, device):
     return torch.stack(vecs).float().cpu().numpy(), n_tok
 
 
-def load_cases(path):
+def load_prompts(path):
     with open(path, encoding="utf-8") as f:
         obj = json.load(f)
-    if isinstance(obj, dict):
-        obj = obj.get("cases") or list(obj.values())
     if not isinstance(obj, list):
-        raise ValueError("cases file must be a list, or a dict with a 'cases' key")
+        raise ValueError(f"{path} must be a list of prompt objects")
     return obj
 
 
@@ -95,7 +89,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True,
                     help="key from configs/prompts.py MODELS, or a HF model id")
-    ap.add_argument("--cases", default="data/cases.json")
+    ap.add_argument("--prompts-ar", default="data/prompts_ar.json")
+    ap.add_argument("--prompts-en", default="data/prompts_en.json")
     ap.add_argument("--out", required=True)
     ap.add_argument("--pool", default="last", choices=["last", "mean"],
                     help="'last' = final prompt token (the verdict position)")
@@ -104,9 +99,14 @@ def main():
     args = ap.parse_args()
 
     model_id = MODELS.get(args.model, args.model)
-    cases = load_cases(args.cases)
+    p_ar = load_prompts(args.prompts_ar)
+    p_en = load_prompts(args.prompts_en)
+    if len(p_ar) != len(p_en):
+        raise ValueError("prompt files differ in length")
+    if [r["case_id"] for r in p_ar] != [r["case_id"] for r in p_en]:
+        raise ValueError("prompt files are not index-parallel")
     print(f"model : {model_id}")
-    print(f"cases : {len(cases)}  (pool={args.pool}, mask_numerals={args.mask_numerals})")
+    print(f"cases : {len(p_ar)}  (pool={args.pool}, mask_numerals={args.mask_numerals})")
 
     tok = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True)
     model = AutoModelForCausalLM.from_pretrained(
@@ -119,23 +119,23 @@ def main():
 
     ar_all, en_all, ids, labels, tok_ar, tok_en = [], [], [], [], [], []
 
-    for i, c in enumerate(cases):
-        ar_text, en_text = c[AR_KEY], c[EN_KEY]
+    for i, (ra, re_) in enumerate(zip(p_ar, p_en)):
+        ar_text, en_text = ra["prompt"], re_["prompt"]
         if args.mask_numerals:
             ar_text, en_text = mask_numerals(ar_text), mask_numerals(en_text)
 
         a, na = hidden_states_for(
-            model, tok, build_prompt(tok, SYSTEM_AR, ar_text), args.pool, device)
+            model, tok, build_prompt(tok, ar_text), args.pool, device)
         e, ne = hidden_states_for(
-            model, tok, build_prompt(tok, SYSTEM_EN, en_text), args.pool, device)
+            model, tok, build_prompt(tok, en_text), args.pool, device)
 
         ar_all.append(a)
         en_all.append(e)
         tok_ar.append(na)
         tok_en.append(ne)
-        ids.append(str(c.get(ID_KEY, i)))
-        labels.append(str(c.get(LABEL_KEY, "")))
-        print(f"  [{i+1:>2}/{len(cases)}] {ids[-1]:<20} tokens ar={na:<6} en={ne:<6}")
+        ids.append(str(ra["case_id"]))
+        labels.append(str(ra.get("label", "")))
+        print(f"  [{i+1:>2}/{len(p_ar)}] {ids[-1]:<20} tokens ar={na:<6} en={ne:<6}")
 
     ar = np.stack(ar_all, axis=1)   # (n_layers+1, n_cases, d)
     en = np.stack(en_all, axis=1)
@@ -144,7 +144,7 @@ def main():
         "model": model_id,
         "pool": args.pool,
         "mask_numerals": bool(args.mask_numerals),
-        "n_cases": len(cases),
+        "n_cases": len(p_ar),
         "n_points": int(ar.shape[0]),
         "d_model": int(ar.shape[2]),
         # tokenizer fertility stats — reviewer KHiK asked for these directly

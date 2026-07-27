@@ -11,6 +11,7 @@ python src/validate_synthetic.py | tail -6
 for m in $MODELS; do
   echo ""
   echo "== $m =="
+  python src/build_prompts.py
   python src/extract_activations.py --model "$m" --out "results/${m}.npz"
   python src/analyze_alignment.py "results/${m}.npz" --tag "$m" \
       | tee "results/${m}_report.txt"
