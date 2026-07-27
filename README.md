@@ -1,3 +1,5 @@
+> **New here? Read [QUICKSTART.md](QUICKSTART.md) — clone, pip install, one command.**
+
 # Matched Arabic–English Representational Alignment
 
 Layer-wise test of whether a model encodes the *same case* in both languages,
