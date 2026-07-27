@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+.DS_Store
+
+# activations are large; regenerate them
+results/*.npz
+# keep the small analysis outputs
+!results/*.csv
+!results/.gitkeep
+
+# your cases file may not be redistributable
+data/cases.json
+!data/.gitkeep
